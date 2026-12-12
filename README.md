@@ -1,2 +1,165 @@
-# TellyTale
-Logs when your Fire OS TV turns on and off, with a self-hosted Docker web dashboard. Finally know for sure when the kids are watching TV.
+# 📺 TellyTale
+
+**Finally know for sure when the kids are watching TV.**
+TellyTale records every time your Fire OS TV is switched on or off and shows the history in a small, phone-friendly web page.
+
+Built for Panasonic TVs with Fire OS, but works with any Fire TV / Android TV device that has ADB debugging.
+
+---
+
+## Features
+
+- **Live status:** whether the TV is on or off right now, plus the ADB connection status
+- **7-day timeline:** one 24 h bar per day showing when the TV was on, with the day's total
+- **Session table:** every on/off period with its duration
+- **JSON API:** for Home Assistant, Grafana, scripts or spreadsheets
+- **Tiny footprint:** one container, one Python file, SQLite storage, no cloud
+
+## How it works
+
+```
+┌────────────┐  adb shell dumpsys power   ┌──────────────┐
+│  TellyTale   │ ─────────────────────────▶ │  Fire OS TV  │
+│ (Docker)   │ ◀───── mWakefulness ────── │  :5555       │
+│            │                            └──────────────┘
+│  poller ───┼──▶ SQLite (/data/tellytale.db)
+│  web UI ───┼──▶ http://<host>:8080
+└────────────┘
+```
+
+Every `INTERVAL` seconds TellyTale connects to the TV over ADB (network) and reads `mWakefulness` from the Android power service:
+
+| TV reports   | TellyTale logs |
+|--------------|--------------|
+| `Awake`      | `ON`         |
+| `Asleep` / `Dozing` | `OFF` |
+| no answer (deep standby, network off) | `OFF` |
+
+Only **changes** are stored, so the database stays tiny.
+
+---
+
+## Requirements
+
+- A machine that is always on: NAS, Raspberry Pi, home server, mini PC, with **Docker + Docker Compose**
+- The TV and that machine on the same network
+- The TV's IP address (ideally fixed via a DHCP reservation in your router)
+
+## 1. Prepare the TV (once)
+
+1. **Settings → My Fire TV → About** → click the device name **7 times** to turn on Developer Options.
+2. **Settings → My Fire TV → Developer Options → ADB debugging: ON**
+3. In your router, give the TV a **fixed IP**.
+
+## 2. Configure
+
+Edit `docker-compose.yml`:
+
+```yaml
+environment:
+  TV_IP: "192.168.1.50"   # <- your TV
+  INTERVAL: "30"
+  TZ: "Europe/Vienna"
+```
+
+| Variable   | Default             | Meaning |
+|------------|---------------------|---------|
+| `TV_IP`    | `192.168.1.50`      | TV address (`ip` or `ip:port`, default port 5555) |
+| `INTERVAL` | `30`                | Seconds between checks |
+| `TZ`       | `Europe/Vienna`     | Time zone for timestamps |
+| `PORT`     | `8080`              | Web UI port inside the container |
+| `DB_PATH`  | `/data/tellytale.db`  | SQLite file |
+
+## 3. Start
+
+```bash
+docker compose up -d --build
+```
+
+On each push to `main`, GitHub Actions also publishes the image to
+`ghcr.io/danielsiegl/tellytale` with `latest` and `sha-<commit>` tags.
+
+On the first connection the TV shows **"Allow USB debugging?"** → tick **Always allow from this computer** → **OK**.
+
+Open **`http://<docker-host>:8080`**. Done.
+
+### Run the logger directly with PowerShell
+
+You can also run the standalone PowerShell logger instead of Docker. Install Android
+platform-tools and make sure `adb` is available on your `PATH`, then run:
+
+```powershell
+.\tv_power_log.ps1 -TvIp 192.168.5.88
+```
+
+This logs TV state changes to `tv_power_log.csv` in the project folder. Alternatively,
+run `.\start.bat` to launch it with the configured TV IP.
+
+---
+
+## API
+
+| Endpoint       | Returns |
+|----------------|---------|
+| `GET /`        | Web UI |
+| `GET /api/status` | `{"state":"ON","last_check":"…","adb":"connected"}` |
+| `GET /api/events` | All state changes: `[{"ts":"2026-12-12T19:10:04","state":"ON"}, …]` |
+
+Example (export all state changes as CSV for Excel):
+
+```powershell
+(Invoke-RestMethod http://nas:8080/api/events) | Export-Csv tellytale.csv -NoTypeInformation
+```
+
+## Data & persistence
+
+| Host folder | Container path   | Contents |
+|-------------|------------------|----------|
+| `./data`    | `/data`          | `tellytale.db` with table `events(ts, state)` |
+| `./adbkeys` | `/root/.android` | ADB key, so the TV's "Always allow" survives rebuilds |
+
+Backup = copy `./data/tellytale.db`.
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---------|-----|
+| ADB status **unauthorized** | Accept the prompt on the TV (turn the TV on first). Tick "Always allow". |
+| Always **OFF**, ADB "not reachable" | Check `TV_IP`; is ADB debugging on? Test with `docker exec tellytale adb connect <ip>:5555`. |
+| Prompt appears again after every rebuild | The `./adbkeys` volume is missing or not writable. |
+| Short false **OFF** gaps while watching | Wi-Fi hiccup. Use Ethernet on the TV or raise `INTERVAL`. |
+| Wrong times | Set `TZ` correctly. |
+| ADB debugging switched itself off | Some firmware updates reset Developer Options; turn it on again. |
+
+Useful commands:
+
+```bash
+docker logs -f tellytale                      # live log of state changes
+docker exec tellytale adb devices             # is the TV connected / authorized?
+docker exec tellytale adb -s <ip>:5555 shell dumpsys power | grep mWakefulness
+```
+
+## Limitations
+
+- When the TV is in deep standby it's usually unreachable, so "unreachable" is counted as OFF.
+- Accuracy is ± `INTERVAL` seconds.
+- ADB debugging gives anyone on your LAN with a key full access to the TV; keep TellyTale on a trusted network and don't expose port 5555 or 8080 to the internet.
+
+## Project layout
+
+```
+tellytale/
+├── app.py              # poller + web UI + API (Flask)
+├── Dockerfile
+├── docker-compose.yml
+└── README.md
+```
+
+## Ideas for later
+
+- Home Assistant sensor via `/api/status`
+- MQTT publishing on state change
+- Weekly / monthly statistics and CSV export button
+- Logging the running app (`dumpsys window | grep mCurrentFocus`) to see *what* was watched

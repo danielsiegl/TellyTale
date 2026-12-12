@@ -192,6 +192,32 @@ tellytale/
 └── README.md
 ```
 
+## Contributing
+
+Contributions are welcome! Report bugs or suggest features through GitHub Issues;
+for larger changes, please open an issue to discuss the approach first.
+
+1. Fork the repository and create a branch for your change.
+2. Make your changes and add or update tests where appropriate.
+3. Open a pull request describing the change and how you tested it.
+
+To run the Python tests, install Python 3.12 and Flask (`python -m pip install flask`),
+then run from the project root:
+
+```bash
+python -m unittest discover -s tests -p "test_*.py"
+```
+
+For PowerShell changes, run the tests with PowerShell and Pester 5:
+
+```powershell
+Invoke-Pester -Path .\tests\tv_power_log.Tests.ps1
+```
+
+Do not include ADB keys, TV logs, or other private data in contributions. By
+contributing, you agree that your contributions are licensed under the
+[MIT License](LICENSE).
+
 ## Ideas for later
 
 - Home Assistant sensor via `/api/status`

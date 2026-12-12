@@ -23,6 +23,9 @@ Built for Panasonic TVs with Fire OS, but works with any Fire TV / Android TV de
 > key. If the package is private, use `docker login ghcr.io` with credentials that
 > can read the package. Do not run this alongside the Compose deployment using the
 > same container name or port.
+>
+> The image is built for `linux/amd64` and `linux/arm64` (including Apple Silicon
+> and 64-bit Raspberry Pi OS).
 
 ---
 

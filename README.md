@@ -5,6 +5,23 @@ TellyTale records every time your Fire OS TV is switched on or off and shows the
 
 Built for Panasonic TVs with Fire OS, but works with any Fire TV / Android TV device that has ADB debugging.
 
+> ## Quick start: prebuilt Docker image
+>
+> 1. Enable **ADB debugging** on your TV (see [Prepare the TV](#1-prepare-the-tv-once)).
+> 2. Run the command below, replacing `192.168.1.50` with your TV's IP address:
+>
+>    ```bash
+>    docker run -d --name tellytale --restart unless-stopped -p 8080:8080 -e TV_IP=192.168.1.50 -e TZ=Europe/Vienna -v tellytale-data:/data -v tellytale-adbkeys:/root/.android ghcr.io/danielsiegl/tellytale:latest
+>    ```
+>
+> 3. Accept the TV's **Allow USB debugging?** prompt and select **Always allow**.
+> 4. Open `http://<docker-host>:8080`.
+>
+> Docker pulls the image if necessary. Named volumes preserve the database and ADB
+> key. If the package is private, use `docker login ghcr.io` with credentials that
+> can read the package. Do not run this alongside the Compose deployment using the
+> same container name or port.
+
 ---
 
 ## Features
@@ -41,7 +58,7 @@ Only **changes** are stored, so the database stays tiny.
 
 ## Requirements
 
-- A machine that is always on: NAS, Raspberry Pi, home server, mini PC, with **Docker + Docker Compose**
+- A machine that is always on: NAS, Raspberry Pi, home server or mini PC, with **Docker** (and Docker Compose if building locally)
 - The TV and that machine on the same network
 - The TV's IP address (ideally fixed via a DHCP reservation in your router)
 
@@ -92,8 +109,12 @@ platform-tools and make sure `adb` is available on your `PATH`, then run:
 .\tv_power_log.ps1 -TvIp 192.168.5.88
 ```
 
-This logs TV state changes to `tv_power_log.csv` in the project folder. Alternatively,
-run `.\start.bat` to launch it with the configured TV IP.
+This logs TV state changes to `tv_power_log.csv` and foreground app changes to
+`tv_app_log.csv` in the project folder. The app log records package IDs, `OFF` when
+the TV is off, and `UNKNOWN` when the foreground app cannot be determined. It
+identifies the app, not the content being watched; detection depends on the TV's
+ADB output. Use `-AppLogFile` to choose another app log path. Alternatively, run
+`.\start.bat` to launch it with the configured TV IP.
 
 ---
 

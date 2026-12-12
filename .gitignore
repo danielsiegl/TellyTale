@@ -1,0 +1,12 @@
+# Runtime data and ADB credentials
+/data/
+/adbkeys/
+/tv_power_log.csv
+
+# Local environment and Python artifacts
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]

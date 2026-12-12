@@ -5,6 +5,8 @@ TellyTale records every time your Fire OS TV is switched on or off and shows the
 
 Built for Panasonic TVs with Fire OS, but works with any Fire TV / Android TV device that has ADB debugging.
 
+![TellyTale dashboard on a mobile phone](screenshot.png)
+
 > ## Quick start: prebuilt Docker image
 >
 > 1. Enable **ADB debugging** on your TV (see [Prepare the TV](#1-prepare-the-tv-once)).
@@ -29,6 +31,7 @@ Built for Panasonic TVs with Fire OS, but works with any Fire TV / Android TV de
 - **Live status:** whether the TV is on or off right now, plus the ADB connection status
 - **7-day timeline:** one 24 h bar per day showing when the TV was on, with the day's total
 - **Session table:** every on/off period with its duration
+- **App history:** foreground app package changes, including when the TV is off or the app is unknown
 - **JSON API:** for Home Assistant, Grafana, scripts or spreadsheets
 - **Tiny footprint:** one container, one Python file, SQLite storage, no cloud
 
@@ -52,7 +55,10 @@ Every `INTERVAL` seconds TellyTale connects to the TV over ADB (network) and rea
 | `Asleep` / `Dozing` | `OFF` |
 | no answer (deep standby, network off) | `OFF` |
 
-Only **changes** are stored, so the database stays tiny.
+While the TV is on, TellyTale also reads the focused window to identify the
+foreground app. Only **changes** are stored, so the database stays tiny.
+The app is reported by package ID, not by the title being watched; detection
+depends on the TV's ADB output.
 
 ---
 
@@ -123,8 +129,13 @@ ADB output. Use `-AppLogFile` to choose another app log path. Alternatively, run
 | Endpoint       | Returns |
 |----------------|---------|
 | `GET /`        | Web UI |
-| `GET /api/status` | `{"state":"ON","last_check":"…","adb":"connected"}` |
+| `GET /api/status` | `{"state":"ON","app":"com.netflix.ninja","last_check":"…","adb":"connected"}` |
 | `GET /api/events` | All state changes: `[{"ts":"2026-12-12T19:10:04","state":"ON"}, …]` |
+| `GET /api/app-events` | All foreground app changes: `[{"ts":"2026-12-12T19:10:04","app":"com.netflix.ninja"}, …]` |
+
+App changes include `OFF` when the TV is off or unreachable and `UNKNOWN` when
+the TV is on but its foreground app cannot be determined. The dashboard shows
+the latest 100 app changes.
 
 Example (export all state changes as CSV for Excel):
 
@@ -136,7 +147,7 @@ Example (export all state changes as CSV for Excel):
 
 | Host folder | Container path   | Contents |
 |-------------|------------------|----------|
-| `./data`    | `/data`          | `tellytale.db` with table `events(ts, state)` |
+| `./data`    | `/data`          | `tellytale.db` with tables `events(ts, state)` and `app_events(ts, app)` |
 | `./adbkeys` | `/root/.android` | ADB key, so the TV's "Always allow" survives rebuilds |
 
 Backup = copy `./data/tellytale.db`.
@@ -183,4 +194,3 @@ tellytale/
 - Home Assistant sensor via `/api/status`
 - MQTT publishing on state change
 - Weekly / monthly statistics and CSV export button
-- Logging the running app (`dumpsys window | grep mCurrentFocus`) to see *what* was watched

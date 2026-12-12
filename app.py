@@ -8,7 +8,7 @@ Env vars:
   PORT       web port (default 8080)
   TZ         time zone, e.g. Europe/Vienna
 """
-import os, sqlite3, subprocess, threading, time
+import os, re, sqlite3, subprocess, threading, time
 from datetime import datetime, timedelta
 from flask import Flask, jsonify, render_template_string
 
@@ -18,7 +18,7 @@ INTERVAL = int(os.environ.get("INTERVAL", "30"))
 DB_PATH = os.environ.get("DB_PATH", "/data/tellytale.db")
 PORT = int(os.environ.get("PORT", "8080"))
 
-status = {"state": None, "last_check": None, "adb": "not connected yet"}
+status = {"state": None, "app": None, "last_check": None, "adb": "not connected yet"}
 app = Flask(__name__)
 
 
@@ -26,6 +26,7 @@ app = Flask(__name__)
 def db():
     con = sqlite3.connect(DB_PATH)
     con.execute("CREATE TABLE IF NOT EXISTS events (ts TEXT NOT NULL, state TEXT NOT NULL)")
+    con.execute("CREATE TABLE IF NOT EXISTS app_events (ts TEXT NOT NULL, app TEXT NOT NULL)")
     return con
 
 
@@ -40,6 +41,19 @@ def log_state(state):
     with db() as con:
         con.execute("INSERT INTO events VALUES (?, ?)", (ts, state))
     print(ts, state, flush=True)
+
+
+def last_logged_app():
+    with db() as con:
+        row = con.execute("SELECT app FROM app_events ORDER BY rowid DESC LIMIT 1").fetchone()
+    return row[0] if row else None
+
+
+def log_app(app_name):
+    ts = datetime.now().isoformat(timespec="seconds")
+    with db() as con:
+        con.execute("INSERT INTO app_events (ts, app) VALUES (?, ?)", (ts, app_name))
+    print(ts, "app:", app_name, flush=True)
 
 
 # ---------- adb polling ----------
@@ -65,15 +79,32 @@ def get_state():
     return "OFF"  # unreachable = deep standby
 
 
+def get_app():
+    out = adb("-s", TARGET, "shell", "dumpsys window")
+    for line in out.splitlines():
+        if "mCurrentFocus=" in line:
+            match = re.search(r"mCurrentFocus=.*?\s([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)/[^\s}]+", line)
+            return match.group(1) if match else "UNKNOWN"
+    return "UNKNOWN"
+
+
 def poller():
     last = last_logged_state()
+    last_app = last_logged_app()
     while True:
         state = get_state()
+        current_app = get_app() if state == "ON" else "OFF"
         status["state"] = state
+        status["app"] = current_app
         status["last_check"] = datetime.now().isoformat(timespec="seconds")
         if state != last:
             log_state(state)
             last = state
+        if current_app != last_app:
+            if current_app == "UNKNOWN":
+                print("Warning: unable to determine the foreground app from ADB.", flush=True)
+            log_app(current_app)
+            last_app = current_app
         time.sleep(INTERVAL)
 
 
@@ -163,7 +194,7 @@ PAGE = """<!doctype html>
 <div class="card now">
   <div class="dot {{ 'on' if st.state=='ON' else '' }}"></div>
   <div><b>{{ st.state or '…' }}</b>
-  <div class="mute">last check {{ st.last_check or '–' }} · ADB: {{ st.adb }} · {{ target }}</div></div>
+  <div class="mute">App: {{ st.app or '–' }} · last check {{ st.last_check or '–' }} · ADB: {{ st.adb }} · {{ target }}</div></div>
 </div>
 <div class="card">
   <div class="ticks mute"><div></div><div><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div><div></div></div>
@@ -179,14 +210,22 @@ PAGE = """<!doctype html>
   {% else %}<tr><td colspan="3" class="mute">No sessions yet.</td></tr>{% endfor %}
   </table>
 </div>
-<div class="mute">Raw data: <a style="color:inherit" href="/api/events">/api/events</a></div>
+<div class="card">
+  <table><tr><th>App change</th><th>Foreground app</th></tr>
+  {% for ts, app_name in app_events %}<tr><td>{{ ts }}</td><td>{{ app_name }}</td></tr>
+  {% else %}<tr><td colspan="2" class="mute">No app changes yet.</td></tr>{% endfor %}
+  </table>
+</div>
+<div class="mute">Raw data: <a style="color:inherit" href="/api/events">/api/events</a> · <a style="color:inherit" href="/api/app-events">/api/app-events</a></div>
 </main></body></html>"""
 
 
 @app.route("/")
 def index():
     rows, table = build_view()
-    return render_template_string(PAGE, st=status, rows=rows, table=table, target=TARGET)
+    with db() as con:
+        app_events = con.execute("SELECT ts, app FROM app_events ORDER BY rowid DESC LIMIT 100").fetchall()
+    return render_template_string(PAGE, st=status, rows=rows, table=table, app_events=app_events, target=TARGET)
 
 
 @app.route("/api/events")
@@ -194,6 +233,13 @@ def events():
     with db() as con:
         rows = con.execute("SELECT ts, state FROM events ORDER BY ts").fetchall()
     return jsonify([{"ts": t, "state": s} for t, s in rows])
+
+
+@app.route("/api/app-events")
+def app_events():
+    with db() as con:
+        rows = con.execute("SELECT ts, app FROM app_events ORDER BY rowid").fetchall()
+    return jsonify([{"ts": t, "app": name} for t, name in rows])
 
 
 @app.route("/api/status")

@@ -2,6 +2,7 @@
 /data/
 /adbkeys/
 /tv_power_log.csv
+/tv_app_log.csv
 
 # Local environment and Python artifacts
 .env

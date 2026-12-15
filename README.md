@@ -105,8 +105,10 @@ environment:
 docker compose up -d --build
 ```
 
-On each push to `main`, GitHub Actions also publishes the image to
-`ghcr.io/danielsiegl/tellytale` with `latest` and `sha-<commit>` tags.
+On each push to `main`, GitHub Actions runs the tests, smoke-tests the container and then
+publishes the image (amd64 and arm64) to `ghcr.io/danielsiegl/tellytale` with `latest` and
+`sha-<commit>` tags. Each published image carries an SBOM and build provenance attestation.
+Pull requests run the same tests and smoke test without publishing.
 
 On the first connection the TV shows **"Allow USB debugging?"** → tick **Always allow from this computer** → **OK**.
 

@@ -10,7 +10,7 @@ TellyTale logs when a Fire OS / Android TV is on or off (and which app is in the
 - PowerShell tests (Pester 5): `Invoke-Pester -Path .\tests\tv_power_log.Tests.ps1`
 - Run locally with Docker: `docker compose up -d --build` (ADB is installed in the image; `TV_IP` is configured in `docker-compose.yml`).
 - Standalone Windows logger: `.\tv_power_log.ps1 -TvIp <ip>` (or `start.bat`). Requires `adb` on `PATH`.
-- No linter is configured. CI (`.github/workflows/publish-container.yml`) only builds/publishes a multi-arch image to `ghcr.io/danielsiegl/tellytale` on push to `main`; it does not run tests.
+- No linter is configured. CI: `pr.yml` (pull requests) and `main.yml` (push to `main`) both call the reusable `test.yml` (unittest on Ubuntu, Pester on Windows) and `docker.yml` (build the image, start it with `TV_IP=127.0.0.1` and wait for `/api/status` to report the first `OFF` poll). On `main`, `docker.yml` then publishes the amd64+arm64 image to `ghcr.io/danielsiegl/tellytale` with SBOM and provenance attestations and pulls each platform back to verify it. Keep the smoke test passing when changing startup, `/api/status` or the Dockerfile.
 
 ## Architecture
 

@@ -1,0 +1,133 @@
+name: Docker
+
+# Reusable: builds and smoke-tests the container image; with publish: true also pushes the
+# multi-arch image (with SBOM and provenance attestations) to GHCR and verifies every platform.
+on:
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  PLATFORMS: linux/amd64,linux/arm64
+
+jobs:
+  docker:
+    name: Build and smoke-test
+    runs-on: ubuntu-latest
+    concurrency:
+      # One group for every publish, never cancelled: overlapping pushes to the same GHCR
+      # repository can leave a multi-arch image index with missing platform blobs.
+      group: ${{ inputs.publish && format('docker-publish-{0}', github.repository) || format('docker-{0}', github.run_id) }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image for smoke test
+        uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          context: .
+          load: true
+          tags: tellytale:ci
+          cache-from: type=gha,scope=docker
+          cache-to: ${{ inputs.publish && 'type=gha,mode=max,scope=docker' || '' }}
+
+      - name: Smoke test (start container, wait for first poll)
+        run: |
+          # 127.0.0.1 has no TV, so the first poll must quickly report OFF. That proves Flask
+          # serves, the DB is writable and the adb binary in the image runs.
+          docker run -d --name tellytale -p 8080:8080 -e TV_IP=127.0.0.1 -e INTERVAL=5 tellytale:ci
+          for _ in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/api/status 2>/dev/null | grep -q '"state":"OFF"'; then
+              curl -fsS http://localhost:8080/api/status; echo
+              curl -fsS -o /dev/null http://localhost:8080/
+              curl -fsS http://localhost:8080/api/events | grep -q '"OFF"'
+              curl -fsS -o /dev/null http://localhost:8080/api/app-events
+              docker exec tellytale adb version
+              echo "Smoke test passed"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs tellytale
+          echo "::error::Container did not report a first poll within 60 seconds" >&2
+          exit 1
+
+      - name: Stop smoke-test container
+        if: always()
+        run: docker rm -f tellytale || true
+
+      - name: Set up QEMU
+        if: inputs.publish
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set lowercase image name
+        if: inputs.publish
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate image tags and labels
+        if: inputs.publish
+        id: metadata
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-
+
+      - name: Log in to GitHub Container Registry
+        if: inputs.publish
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish multi-arch image
+        if: inputs.publish
+        uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          context: .
+          platforms: ${{ env.PLATFORMS }}
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ${{ steps.metadata.outputs.tags }}
+          labels: ${{ steps.metadata.outputs.labels }}
+          cache-from: type=gha,scope=docker
+          cache-to: type=gha,mode=max,scope=docker
+
+      - name: Verify published multi-arch image
+        if: inputs.publish
+        env:
+          TAGS: ${{ steps.metadata.outputs.tags }}
+        run: |
+          # Pulling each platform explicitly is the reliable way to prove its manifest and
+          # blobs are actually present in the registry.
+          IFS=',' read -ra platform_list <<< "$PLATFORMS"
+          while IFS= read -r tag; do
+            [ -z "$tag" ] && continue
+            for platform in "${platform_list[@]}"; do
+              echo "Verifying $tag ($platform) ..."
+              if ! docker pull -q --platform "$platform" "$tag"; then
+                echo "::error::$tag is missing or broken for $platform (incomplete multi-arch push)" >&2
+                exit 1
+              fi
+            done
+          done <<< "$TAGS"

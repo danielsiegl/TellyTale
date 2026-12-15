@@ -1,0 +1,13 @@
+# Keep runtime data, ADB credentials and repo metadata out of the build context.
+.git
+.github
+data
+adbkeys
+*.csv
+*.db
+tests
+__pycache__
+*.py[cod]
+.venv
+.env
+.env.*

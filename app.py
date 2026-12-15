@@ -171,7 +171,10 @@ PAGE = """<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="60"><title>TellyTale</title>
 <style>
- :root{--bg:#111418;--card:#1b2027;--fg:#e8eaed;--mute:#8a919c;--on:#4cc38a;--grid:#2a313b}
+ :root{color-scheme:dark;--bg:#111418;--card:#1b2027;--fg:#e8eaed;--mute:#8a919c;--on:#4cc38a;--grid:#2a313b}
+ @media (prefers-color-scheme:light){
+  :root{color-scheme:light;--bg:#f3f5f7;--card:#fff;--fg:#20252b;--mute:#586473;--on:#188556;--grid:#dce2e8}
+ }
  body{margin:0;font:15px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
  main{max-width:860px;margin:auto;padding:16px}
  h1{font-size:20px;margin:4px 0 12px}

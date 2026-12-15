@@ -1,4 +1,5 @@
 import os
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -59,6 +60,18 @@ class AppTrackingTests(unittest.TestCase):
         self.assertEqual(len(app_events), 1)
         self.assertEqual(app_events[0]["app"], "com.netflix.ninja")
         self.assertIn(b"com.netflix.ninja", client.get("/").data)
+
+    def test_dashboard_has_system_light_and_dark_palettes(self):
+        page = app.app.test_client().get("/").get_data(as_text=True)
+        dark = re.search(r":root\{([^}]*)\}", page)
+        light = re.search(r"@media\s*\(prefers-color-scheme:\s*light\)\s*\{\s*:root\{([^}]*)\}", page)
+        self.assertIsNotNone(dark)
+        self.assertIsNotNone(light)
+        for variable in ("bg", "card", "fg", "mute", "on", "grid"):
+            self.assertRegex(dark.group(1), rf"--{variable}:#[0-9a-f]+")
+            self.assertRegex(light.group(1), rf"--{variable}:#[0-9a-f]+")
+        self.assertIn("color-scheme:dark", dark.group(1))
+        self.assertIn("color-scheme:light", light.group(1))
 
 
 if __name__ == "__main__":

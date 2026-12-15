@@ -35,6 +35,7 @@ Built for Panasonic TVs with Fire OS, but works with any Fire TV / Android TV de
 - **7-day timeline:** one 24 h bar per day showing when the TV was on, with the day's total
 - **Session table:** every on/off period with its duration
 - **App history:** foreground app package changes, including when the TV is off or the app is unknown
+- **System appearance:** light and dark modes follow your device's settings, including changes while the page is open
 - **JSON API:** for Home Assistant, Grafana, scripts or spreadsheets
 - **Tiny footprint:** one container, one Python file, SQLite storage, no cloud
 
